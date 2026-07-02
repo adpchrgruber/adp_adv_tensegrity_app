@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tensegrity — Floating Compression</title>
+<meta name="description" content="An interactive tensegrity workbench: import any 3D object (FBX), place attachment points, string tension-only cables, and let the structure find its form.">
+<meta property="og:title" content="Tensegrity — Floating Compression">
+<meta property="og:description" content="An interactive tensegrity workbench. Struts in compression, cables in tension.">
+<meta property="og:type" content="website">
+<style>
+  :root{
+    --paper:#FFFFFF; --ink:#000000; --muted:#707070; --line:#E3E3E3; --blue:#002FA7;
+    --sans:"Helvetica Neue",Helvetica,Arial,"Liberation Sans",sans-serif;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; overflow:hidden; background:var(--paper); color:var(--ink);
+    font-family:var(--sans); font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;}
+  button{font-family:var(--sans); cursor:pointer;}
+  :focus-visible{outline:2px solid var(--blue); outline-offset:2px;}
+  #canvas-wrap{position:fixed; inset:0;}
+  canvas{display:block;}
+
+  #ui{
+    position:fixed; top:0; left:0; bottom:0; width:292px;
+    background:var(--paper); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; z-index:10;
+  }
+  #ui header{padding:26px 22px 18px; border-bottom:1px solid var(--line);}
+  .eyebrow{font-size:10px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; color:var(--muted);}
+  .eyebrow .blue{color:var(--blue);}
+  #ui h1{font-weight:700; font-size:27px; line-height:.98; letter-spacing:-.03em; margin:12px 0 8px;}
+  #ui .subtitle{font-size:12px; color:var(--muted); letter-spacing:-.01em;}
+
+  #panels{flex:1; overflow-y:auto; padding:2px 22px 30px;}
+  #panels::-webkit-scrollbar{width:0;}
+  .section{padding:20px 0 14px; border-bottom:1px solid var(--line);}
+  .section:last-child{border-bottom:none;}
+  .section > h2{
+    font-size:10px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.14em; color:var(--muted); margin-bottom:12px;
+  }
+  .row{display:flex; gap:8px; flex-wrap:wrap;}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+
+  #ui button{
+    font-size:10px; font-weight:700; letter-spacing:.1em; text-transform:uppercase;
+    border:1.5px solid var(--ink); background:var(--paper); color:var(--ink);
+    padding:11px 8px; border-radius:0;
+    transition:background .1s, color .1s, border-color .1s;
+  }
+  #ui button:hover{background:var(--ink); color:var(--paper);}
+  #ui button.active{background:var(--blue); border-color:var(--blue); color:var(--paper);}
+  #ui button.primary{background:var(--blue); border-color:var(--blue); color:var(--paper);}
+  #ui button.primary:hover{background:var(--ink); border-color:var(--ink);}
+  #ui button.chip{
+    border:none; background:none; color:var(--blue); text-align:left; padding:4px 0;
+  }
+  #ui button.chip:hover{background:none; color:var(--ink);}
+  #ui button:disabled{opacity:.25; cursor:default;}
+
+  #ui .tabs{display:flex; gap:22px; margin-top:6px;}
+  #ui .tabs .tab{
+    border:none; background:none; padding:10px 0 8px; color:var(--muted);
+    border-bottom:3px solid transparent;
+  }
+  #ui .tabs .tab:hover{background:none; color:var(--ink);}
+  #ui .tabs .tab.active{background:none; color:var(--ink); border-bottom-color:var(--blue);}
+
+  .slider-row{display:flex; align-items:center; gap:10px; margin:0 0 10px;}
+  .slider-row label{
+    flex:0 0 76px; font-size:10px; font-weight:700;
+    letter-spacing:.1em; text-transform:uppercase; color:var(--muted);
+  }
+  .slider-row input[type=range]{flex:1; accent-color:var(--blue); height:14px;}
+  .slider-row output{
+    flex:0 0 36px; text-align:right; font-size:11px; font-weight:700;
+    font-variant-numeric:tabular-nums;
+  }
+  .check-row{
+    display:flex; align-items:center; gap:8px; margin:12px 0 2px;
+    font-size:11px; color:var(--muted); letter-spacing:.01em;
+  }
+  .check-row input{accent-color:var(--blue);}
+
+  #objlist{display:flex; flex-direction:column; margin-top:4px;}
+  .obj-item{
+    display:flex; align-items:center; gap:10px; padding:9px 0;
+    border-bottom:1px solid #EFEFEF; cursor:pointer;
+    font-size:13px; font-weight:700; letter-spacing:-.01em;
+  }
+  .obj-item .marker{
+    flex:none; width:10px; height:10px;
+    border:1.5px solid var(--ink); background:var(--paper);
+  }
+  .obj-item.selected .marker{background:var(--blue); border-color:var(--blue);}
+  .obj-item:hover .name{color:var(--blue);}
+  .obj-item .name{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  #ui .obj-item .mini{
+    border:none; background:none; color:var(--muted);
+    font-size:9px; letter-spacing:.08em; padding:2px 2px;
+  }
+  #ui .obj-item .mini:hover{background:none; color:var(--ink);}
+  #ui .obj-item .mini.pin.pinned{color:var(--blue);}
+  #ui .obj-item .mini.del{font-size:14px; line-height:1;}
+
+  #stats{
+    font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--muted); font-variant-numeric:tabular-nums; margin-top:12px;
+  }
+
+  #hint{
+    position:fixed; left:292px; right:0; bottom:0;
+    background:var(--paper); border-top:1px solid var(--line);
+    padding:10px 22px; font-size:11px; color:var(--muted);
+    letter-spacing:.02em; z-index:10; pointer-events:none;
+  }
+  #hint b{color:var(--ink); font-weight:700;}
+
+  #toast{
+    position:fixed; top:20px; left:calc(292px + (100vw - 292px)/2); transform:translateX(-50%);
+    background:var(--paper); border:1.5px solid var(--ink); color:var(--ink);
+    padding:9px 18px; font-size:12px; z-index:20; white-space:nowrap;
+    opacity:0; transition:opacity .2s; pointer-events:none;
+  }
+  #toast.show{opacity:1;}
+  #toast.err{background:var(--ink); color:var(--paper);}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/",
+    "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="canvas-wrap"></div>
+
+<div id="ui">
+  <header>
+    <div class="eyebrow"><span class="blue">Tensegrity</span> — Working Model</div>
+    <h1>Floating<br>Compression</h1>
+    <p class="subtitle">Struts in compression · cables in tension</p>
+  </header>
+  <div id="panels">
+
+    <div class="section">
+      <h2>Add objects</h2>
+      <div class="grid2">
+        <button id="btn-fbx">Load FBX…</button>
+        <button id="btn-strut">Strut</button>
+        <button id="btn-box">Box</button>
+        <button id="btn-anchor">Anchor</button>
+      </div>
+      <div id="objlist"></div>
+      <div id="stats"></div>
+    </div>
+
+    <div class="section">
+      <h2>Tool</h2>
+      <div class="grid2">
+        <button id="mode-select" class="active">Select / Move</button>
+        <button id="mode-point">Add points</button>
+        <button id="mode-cable">Add cables</button>
+        <button id="mode-delete">Delete</button>
+      </div>
+      <div class="tabs">
+        <button id="giz-t" class="tab active" title="key: G">Move</button>
+        <button id="giz-r" class="tab" title="key: R">Rotate</button>
+        <button id="giz-s" class="tab" title="key: S">Scale</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Simulation</h2>
+      <div class="row">
+        <button id="btn-play" class="primary" style="flex:1">Simulate</button>
+        <button id="btn-reset" style="flex:1">Reset</button>
+      </div>
+      <div class="slider-row">
+        <label>Gravity</label>
+        <input type="range" id="p-grav" min="0" max="20" step="0.1" value="9.8">
+        <output id="o-grav">9.8</output>
+      </div>
+      <div class="slider-row">
+        <label>Stiffness</label>
+        <input type="range" id="p-stiff" min="20" max="1000" step="10" value="300">
+        <output id="o-stiff">300</output>
+      </div>
+      <div class="slider-row">
+        <label>Damping</label>
+        <input type="range" id="p-damp" min="0" max="30" step="0.5" value="8">
+        <output id="o-damp">8</output>
+      </div>
+      <div class="slider-row">
+        <label>Prestress</label>
+        <input type="range" id="p-pre" min="0.5" max="1.1" step="0.01" value="0.92">
+        <output id="o-pre">0.92</output>
+      </div>
+      <div class="slider-row">
+        <label>Density</label>
+        <input type="range" id="p-dens" min="0.2" max="5" step="0.1" value="1">
+        <output id="o-dens">1.0</output>
+      </div>
+      <div class="check-row">
+        <input type="checkbox" id="p-coll">
+        <label for="p-coll">Collisions between objects (applied on Simulate)</label>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Presets</h2>
+      <div class="row">
+        <button id="btn-prism" class="chip" style="flex:1">3-Strut Prism — Fuller Simplex</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="hint"></div>
+<div id="toast"></div>
+<input type="file" id="fbx-input" accept=".fbx,.FBX" hidden>
+
+<script type="module">
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+
+/* ============================== state ============================== */
+
+const MODES = { SELECT:'select', POINT:'point', CABLE:'cable', DELETE:'delete' };
+const SIM = { EDIT:0, RUNNING:1, PAUSED:2 };
+
+let mode = MODES.SELECT;
+let simState = SIM.EDIT;
+
+let nextObjId = 1, nextPointId = 1, nextCableId = 1;
+const objects = new Map();   // id -> {id,name,container,halfExtents,fixed,points:[{id,local:Vector3,marker}],body,savedPos,savedQuat}
+const cables  = new Map();   // id -> {id,a:{objId,pointId},b:{objId,pointId},baseLen,line,tension}
+
+let selectedObj = null;
+let pendingPoint = null;     // {objId,pointId} first endpoint while drawing a cable
+
+const params = {
+  gravity: 9.8, stiffness: 300, damping: 8, prestress: 0.92, density: 1, collisions: false,
+};
+
+/* ============================== scene ============================== */
+
+const wrap = document.getElementById('canvas-wrap');
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xffffff);
+scene.fog = new THREE.Fog(0xffffff, 25, 70);
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.05, 300);
+camera.position.set(6, 4.5, 8);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 1.3, 0);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.maxPolarAngle = Math.PI * 0.495;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xdddddd, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.8);
+sun.position.set(6, 12, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -14;
+sun.shadow.camera.right = sun.shadow.camera.top = 14;
+scene.add(sun);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(40, 64).rotateX(-Math.PI/2),
+  new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.96 })
+);
+ground.receiveShadow = true;
+scene.add(ground);
+
+const grid = new THREE.GridHelper(40, 40, 0xc9c9c9, 0xe7e7e7);
+grid.position.y = 0.001;
+scene.add(grid);
+
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.setSize(0.85);
+scene.add(gizmo);
+gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; });
+
+let selBox = null; // BoxHelper for selection highlight
+
+/* ============================== materials & shared geo ============================== */
+
+const INK = 0x000000, PAPER = 0xffffff, BLUE = 0x002FA7;
+const strutMat  = new THREE.MeshStandardMaterial({ color:0x161616, roughness:0.5, metalness:0.15 });
+const boxMat    = new THREE.MeshStandardMaterial({ color:0x707070, roughness:0.8 });
+const anchorMat = new THREE.MeshStandardMaterial({ color:BLUE, roughness:0.45, emissive:0x000d33 });
+const markerGeo = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+const markerEdgeGeo = new THREE.EdgesGeometry(markerGeo);
+
+// glossary-style square marker: paper fill + ink border, blue when active
+function setMarkerHot(marker, hot){
+  marker.material.color.setHex(hot ? BLUE : PAPER);
+  marker.children[0].material.color.setHex(hot ? BLUE : INK);
+}
+
+/* ============================== helpers ============================== */
+
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function toast(msg, isErr = false){
+  toastEl.textContent = msg;
+  toastEl.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.className = '', 2600);
+}
+
+const hintEl = document.getElementById('hint');
+function updateHint(){
+  const hints = {
+    [MODES.SELECT]: '<b>Select</b> — click an object, drag the gizmo. Keys: <b>G</b> move · <b>R</b> rotate · <b>S</b> scale · <b>Del</b> remove',
+    [MODES.POINT]:  '<b>Add points</b> — click anywhere on an object surface to place an attachment point',
+    [MODES.CABLE]:  pendingPoint ? '<b>Add cables</b> — now click a <b>second</b> point (Esc to cancel)'
+                                 : '<b>Add cables</b> — click a first attachment point',
+    [MODES.DELETE]: '<b>Delete</b> — click an object, point, or cable to remove it',
+  };
+  hintEl.innerHTML = simState !== SIM.EDIT
+    ? '<b>Simulating</b> — press Reset to return to editing'
+    : hints[mode];
+}
+
+function refreshStats(){
+  let np = 0; objects.forEach(o => np += o.points.length);
+  document.getElementById('stats').textContent =
+    `${objects.size} objects · ${np} points · ${cables.size} cables`;
+}
+
+/* ============================== object creation ============================== */
+
+// Wraps a mesh root so the container's origin sits at the bounding-box center,
+// records local half-extents for the physics proxy.
+function registerObject(root, name, { fixed = false, targetSize = null } = {}){
+  root.updateMatrixWorld(true);
+  const bbox = new THREE.Box3().setFromObject(root);
+  const size = bbox.getSize(new THREE.Vector3());
+  const center = bbox.getCenter(new THREE.Vector3());
+
+  let s = 1;
+  if (targetSize){
+    const maxDim = Math.max(size.x, size.y, size.z) || 1;
+    s = targetSize / maxDim;
+  }
+
+  const container = new THREE.Group();
+  root.position.sub(center).multiplyScalar(s);
+  root.scale.multiplyScalar(s);
+  container.add(root);
+
+  const halfExtents = size.clone().multiplyScalar(s * 0.5);
+  halfExtents.x = Math.max(halfExtents.x, 0.03);
+  halfExtents.y = Math.max(halfExtents.y, 0.03);
+  halfExtents.z = Math.max(halfExtents.z, 0.03);
+
+  root.traverse(c => { if (c.isMesh){ c.castShadow = true; c.receiveShadow = true; } });
+
+  const obj = {
+    id: nextObjId++, name, container, halfExtents, fixed,
+    points: [], body: null, savedPos: null, savedQuat: null, savedScale: null,
+  };
+  container.userData.pick = { type:'obj', id: obj.id };
+  objects.set(obj.id, obj);
+  scene.add(container);
+  refreshObjectList();
+  refreshStats();
+  return obj;
+}
+
+function createStrut(len = 3, radius = 0.09){
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 20), strutMat.clone());
+  const obj = registerObject(mesh, `Strut ${nextObjId}`);
+  // struts get their two end points for free
+  addPoint(obj, new THREE.Vector3(0, -len/2, 0));
+  addPoint(obj, new THREE.Vector3(0,  len/2, 0));
+  return obj;
+}
+
+function createBox(w = 1, h = 1, d = 1){
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), boxMat.clone());
+  return registerObject(mesh, `Box ${nextObjId}`);
+}
+
+function createAnchor(){
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), anchorMat.clone());
+  const obj = registerObject(mesh, `Anchor ${nextObjId}`, { fixed:true });
+  addPoint(obj, new THREE.Vector3(0, 0, 0));
+  return obj;
+}
+
+async function loadFBX(file){
+  toast(`Loading ${file.name}…`);
+  try{
+    const buf = await file.arrayBuffer();
+    const root = new FBXLoader().parse(buf, '');
+    // FBX scenes are often authored in centimetres — normalize to ~3 world units
+    const obj = registerObject(root, file.name.replace(/\.fbx$/i, ''), { targetSize: 3 });
+    obj.container.position.set(0, obj.halfExtents.y + 0.02, 0);
+    selectObject(obj);
+    toast(`Loaded ${obj.name} — switch to “Add points” to place attachments`);
+  }catch(err){
+    console.error(err);
+    toast(`Could not parse FBX: ${err.message || err}`, true);
+  }
+}
+
+/* ============================== points & cables ============================== */
+
+function addPoint(obj, localPos){
+  const marker = new THREE.Mesh(markerGeo, new THREE.MeshBasicMaterial({ color: PAPER }));
+  marker.add(new THREE.LineSegments(markerEdgeGeo, new THREE.LineBasicMaterial({ color: INK })));
+  marker.position.copy(localPos);
+  const point = { id: nextPointId++, local: localPos.clone(), marker };
+  marker.userData.pick = { type:'point', objId: obj.id, pointId: point.id };
+  obj.container.add(marker);
+  obj.points.push(point);
+  refreshStats();
+  return point;
+}
+
+function getPoint(objId, pointId){
+  const obj = objects.get(objId);
+  return obj ? { obj, point: obj.points.find(p => p.id === pointId) } : { obj:null, point:null };
+}
+
+const _wa = new THREE.Vector3(), _wb = new THREE.Vector3();
+function pointWorld(objId, pointId, target){
+  const { obj, point } = getPoint(objId, pointId);
+  if (!obj || !point) return null;
+  if (obj.body){
+    // exact: derive from the physics body so forces don't lag the render sync
+    target.copy(point.local).multiply(obj.container.scale);
+    const q = obj.body.quaternion;
+    target.applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+    target.add(obj.body.position);
+  } else {
+    point.marker.getWorldPosition(target);
+  }
+  return target;
+}
+
+function addCable(aRef, bRef){
+  if (aRef.objId === bRef.objId && aRef.pointId === bRef.pointId) return null;
+  for (const c of cables.values()){
+    const same = (x,y) => x.objId===y.objId && x.pointId===y.pointId;
+    if ((same(c.a,aRef)&&same(c.b,bRef)) || (same(c.a,bRef)&&same(c.b,aRef))){
+      toast('These points are already connected'); return null;
+    }
+  }
+  pointWorld(aRef.objId, aRef.pointId, _wa);
+  pointWorld(bRef.objId, bRef.pointId, _wb);
+  const baseLen = _wa.distanceTo(_wb);
+
+  const geo = new THREE.BufferGeometry().setFromPoints([_wa.clone(), _wb.clone()]);
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color:0x9a9a9a }));
+  line.frustumCulled = false;
+
+  const cable = { id: nextCableId++, a:{...aRef}, b:{...bRef}, baseLen, line, tension:0 };
+  line.userData.pick = { type:'cable', id: cable.id };
+  cables.set(cable.id, cable);
+  scene.add(line);
+  refreshStats();
+  return cable;
+}
+
+function removeCable(id){
+  const c = cables.get(id);
+  if (!c) return;
+  c.line.geometry.dispose(); c.line.material.dispose();
+  scene.remove(c.line);
+  cables.delete(id);
+  refreshStats();
+}
+
+function removePoint(objId, pointId){
+  const { obj, point } = getPoint(objId, pointId);
+  if (!obj || !point) return;
+  for (const c of [...cables.values()]){
+    if ((c.a.objId===objId && c.a.pointId===pointId) || (c.b.objId===objId && c.b.pointId===pointId))
+      removeCable(c.id);
+  }
+  obj.container.remove(point.marker);
+  point.marker.material.dispose();
+  point.marker.children[0]?.material.dispose();
+  obj.points = obj.points.filter(p => p !== point);
+  refreshStats();
+}
+
+function removeObject(id){
+  const obj = objects.get(id);
+  if (!obj) return;
+  for (const p of [...obj.points]) removePoint(id, p.id);
+  if (selectedObj === obj) deselect();
+  scene.remove(obj.container);
+  obj.container.traverse(c => {
+    if (c.isMesh){ c.geometry?.dispose(); }
+  });
+  objects.delete(id);
+  refreshObjectList();
+  refreshStats();
+}
+
+/* ============================== selection ============================== */
+
+function selectObject(obj){
+  deselect();
+  selectedObj = obj;
+  if (simState === SIM.EDIT) gizmo.attach(obj.container);
+  selBox = new THREE.BoxHelper(obj.container, BLUE);
+  scene.add(selBox);
+  refreshObjectList();
+}
+
+function deselect(){
+  gizmo.detach();
+  if (selBox){ scene.remove(selBox); selBox.geometry.dispose(); selBox.material.dispose(); selBox = null; }
+  selectedObj = null;
+  refreshObjectList();
+}
+
+function cancelPendingCable(){
+  if (pendingPoint){
+    const { point } = getPoint(pendingPoint.objId, pendingPoint.pointId);
+    if (point) setMarkerHot(point.marker, false);
+    pendingPoint = null;
+    updateHint();
+  }
+}
+
+/* ============================== picking ============================== */
+
+const raycaster = new THREE.Raycaster();
+raycaster.params.Line.threshold = 0.09;
+const pointerNdc = new THREE.Vector2();
+let downX = 0, downY = 0, downOnGizmo = false;
+
+function pickAt(clientX, clientY, { wantPoints=true, wantCables=true, wantObjects=true } = {}){
+  pointerNdc.set((clientX/innerWidth)*2 - 1, -(clientY/innerHeight)*2 + 1);
+  raycaster.setFromCamera(pointerNdc, camera);
+  const targets = [];
+  objects.forEach(o => targets.push(o.container));
+  if (wantCables) cables.forEach(c => targets.push(c.line));
+  const hits = raycaster.intersectObjects(targets, true);
+  for (const hit of hits){
+    let o = hit.object;
+    while (o){
+      const pk = o.userData.pick;
+      if (pk){
+        if (pk.type==='point' && wantPoints)  return { pick:pk, hit };
+        if (pk.type==='cable' && wantCables)  return { pick:pk, hit };
+        if (pk.type==='obj'){
+          if (wantObjects) return { pick:pk, hit };
+          break; // this hit belongs to an object we don't want — try next hit
+        }
+        if (pk.type==='point' && !wantPoints){ o = o.parent; continue; }
+      }
+      o = o.parent;
+    }
+  }
+  return null;
+}
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  downX = e.clientX; downY = e.clientY;
+  downOnGizmo = gizmo.object && gizmo.axis !== null; // hovering a gizmo handle
+});
+
+renderer.domElement.addEventListener('pointerup', e => {
+  if (e.button !== 0) return;
+  if (downOnGizmo) return;
+  if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return; // was a camera drag
+  handleClick(e.clientX, e.clientY);
+});
+
+function handleClick(x, y){
+  if (simState !== SIM.EDIT && mode !== MODES.SELECT) return;
+
+  if (mode === MODES.SELECT){
+    const res = pickAt(x, y, { wantPoints:false, wantCables:false });
+    if (res && res.pick.type === 'obj') selectObject(objects.get(res.pick.id));
+    else deselect();
+    return;
+  }
+
+  if (mode === MODES.POINT){
+    const res = pickAt(x, y, { wantPoints:false, wantCables:false });
+    if (res && res.pick.type === 'obj'){
+      const obj = objects.get(res.pick.id);
+      const local = obj.container.worldToLocal(res.hit.point.clone());
+      addPoint(obj, local);
+      toast('Attachment point added');
+    }
+    return;
+  }
+
+  if (mode === MODES.CABLE){
+    const res = pickAt(x, y, { wantCables:false, wantObjects:false });
+    if (!(res && res.pick.type === 'point')) return;
+    const ref = { objId: res.pick.objId, pointId: res.pick.pointId };
+    if (!pendingPoint){
+      pendingPoint = ref;
+      const { point } = getPoint(ref.objId, ref.pointId);
+      setMarkerHot(point.marker, true);
+      updateHint();
+    } else {
+      if (pendingPoint.objId === ref.objId && pendingPoint.pointId === ref.pointId){
+        cancelPendingCable(); return;
+      }
+      const a = pendingPoint;
+      cancelPendingCable();
+      if (addCable(a, ref)) toast('Cable added');
+    }
+    return;
+  }
+
+  if (mode === MODES.DELETE){
+    const res = pickAt(x, y);
+    if (!res) return;
+    if (res.pick.type === 'point'){ removePoint(res.pick.objId, res.pick.pointId); toast('Point removed'); }
+    else if (res.pick.type === 'cable'){ removeCable(res.pick.id); toast('Cable removed'); }
+    else if (res.pick.type === 'obj'){ removeObject(res.pick.id); toast('Object removed'); }
+  }
+}
+
+/* ============================== physics ============================== */
+
+let world = null;
+const GROUP_GROUND = 1, GROUP_OBJ = 2;
+
+function buildWorld(){
+  world = new CANNON.World({ gravity: new CANNON.Vec3(0, -params.gravity, 0) });
+  world.solver.iterations = 12;
+  world.allowSleep = false;
+  world.defaultContactMaterial.friction = 0.5;
+  world.defaultContactMaterial.restitution = 0.05;
+
+  const groundBody = new CANNON.Body({ type: CANNON.Body.STATIC, shape: new CANNON.Plane() });
+  groundBody.quaternion.setFromEuler(-Math.PI/2, 0, 0);
+  groundBody.collisionFilterGroup = GROUP_GROUND;
+  groundBody.collisionFilterMask = -1;
+  world.addBody(groundBody);
+
+  objects.forEach(obj => {
+    const sc = obj.container.scale;
+    const he = new CANNON.Vec3(
+      Math.max(obj.halfExtents.x * Math.abs(sc.x), 0.03),
+      Math.max(obj.halfExtents.y * Math.abs(sc.y), 0.03),
+      Math.max(obj.halfExtents.z * Math.abs(sc.z), 0.03),
+    );
+    const volume = 8 * he.x * he.y * he.z;
+    const mass = obj.fixed ? 0 : Math.max(0.05, volume * params.density);
+
+    const body = new CANNON.Body({ mass, shape: new CANNON.Box(he) });
+    body.position.copy(obj.container.position);
+    body.quaternion.copy(obj.container.quaternion);
+    body.linearDamping = 0.04;
+    body.angularDamping = 0.04;
+    body.collisionFilterGroup = GROUP_OBJ;
+    body.collisionFilterMask = params.collisions ? -1 : GROUP_GROUND;
+    world.addBody(body);
+    obj.body = body;
+
+    obj.savedPos = obj.container.position.clone();
+    obj.savedQuat = obj.container.quaternion.clone();
+    obj.savedScale = obj.container.scale.clone();
+  });
+}
+
+function teardownWorld(restore){
+  objects.forEach(obj => {
+    obj.body = null;
+    if (restore && obj.savedPos){
+      obj.container.position.copy(obj.savedPos);
+      obj.container.quaternion.copy(obj.savedQuat);
+      obj.container.scale.copy(obj.savedScale);
+    }
+  });
+  world = null;
+}
+
+const _fa = new THREE.Vector3(), _fb = new THREE.Vector3(), _dir = new THREE.Vector3();
+const _cva = new CANNON.Vec3(), _cvb = new CANNON.Vec3();
+const _force = new CANNON.Vec3(), _rel = new CANNON.Vec3();
+const MAX_FORCE = 2500;
+
+function applyCableForces(){
+  cables.forEach(c => {
+    if (!pointWorld(c.a.objId, c.a.pointId, _fa)) return;
+    if (!pointWorld(c.b.objId, c.b.pointId, _fb)) return;
+    _dir.subVectors(_fb, _fa);
+    const dist = _dir.length();
+    const rest = c.baseLen * params.prestress;
+    c.tension = 0;
+    if (dist <= rest || dist < 1e-6) return;   // cables cannot push — that's tensegrity
+    _dir.divideScalar(dist);
+
+    const bodyA = objects.get(c.a.objId)?.body;
+    const bodyB = objects.get(c.b.objId)?.body;
+    if (!bodyA || !bodyB) return;
+
+    // relative velocity of the two anchor points along the cable axis
+    const wa = new CANNON.Vec3(_fa.x, _fa.y, _fa.z);
+    const wb = new CANNON.Vec3(_fb.x, _fb.y, _fb.z);
+    bodyA.getVelocityAtWorldPoint(wa, _cva);
+    bodyB.getVelocityAtWorldPoint(wb, _cvb);
+    const vRel = (_cvb.x - _cva.x)*_dir.x + (_cvb.y - _cva.y)*_dir.y + (_cvb.z - _cva.z)*_dir.z;
+
+    let f = params.stiffness * (dist - rest) + params.damping * vRel;
+    f = Math.min(Math.max(f, 0), MAX_FORCE);
+    c.tension = f;
+    if (f === 0) return;
+
+    if (bodyA.mass > 0){
+      _force.set(_dir.x * f, _dir.y * f, _dir.z * f);
+      _rel.set(_fa.x - bodyA.position.x, _fa.y - bodyA.position.y, _fa.z - bodyA.position.z);
+      bodyA.applyForce(_force, _rel);
+    }
+    if (bodyB.mass > 0){
+      _force.set(-_dir.x * f, -_dir.y * f, -_dir.z * f);
+      _rel.set(_fb.x - bodyB.position.x, _fb.y - bodyB.position.y, _fb.z - bodyB.position.z);
+      bodyB.applyForce(_force, _rel);
+    }
+  });
+}
+
+function syncMeshes(){
+  objects.forEach(obj => {
+    if (!obj.body) return;
+    obj.container.position.copy(obj.body.position);
+    obj.container.quaternion.copy(obj.body.quaternion);
+  });
+}
+
+/* ============================== cable rendering ============================== */
+
+const SLACK = new THREE.Color(0xc6c6c6);
+const TAUT_LO = new THREE.Color(0x002FA7);
+const TAUT_HI = new THREE.Color(0x000000);
+const _tmpColor = new THREE.Color();
+
+function updateCableLines(){
+  cables.forEach(c => {
+    const okA = pointWorld(c.a.objId, c.a.pointId, _wa);
+    const okB = pointWorld(c.b.objId, c.b.pointId, _wb);
+    if (!okA || !okB) return;
+    const pos = c.line.geometry.attributes.position;
+    pos.setXYZ(0, _wa.x, _wa.y, _wa.z);
+    pos.setXYZ(1, _wb.x, _wb.y, _wb.z);
+    pos.needsUpdate = true;
+
+    if (simState === SIM.EDIT){
+      const dist = _wa.distanceTo(_wb);
+      c.line.material.color.copy(dist > c.baseLen * params.prestress ? TAUT_LO : SLACK);
+    } else if (c.tension <= 0){
+      c.line.material.color.copy(SLACK);
+    } else {
+      _tmpColor.copy(TAUT_LO).lerp(TAUT_HI, Math.min(c.tension / 80, 1));
+      c.line.material.color.copy(_tmpColor);
+    }
+  });
+}
+
+/* ============================== preset: 3-strut prism ============================== */
+
+function buildPrismPreset(){
+  // Classic tensegrity simplex: 3 struts, 9 cables, 150° twist between triangles.
+  const r = 1.6, h = 2.6, twist = 150 * Math.PI / 180;
+  const yBottom = 0.14;
+  const bottom = [], top = [];
+  for (let i = 0; i < 3; i++){
+    const a = i * 2 * Math.PI / 3;
+    bottom.push(new THREE.Vector3(r * Math.cos(a), yBottom, r * Math.sin(a)));
+    top.push(new THREE.Vector3(r * Math.cos(a + twist), yBottom + h, r * Math.sin(a + twist)));
+  }
+
+  const struts = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < 3; i++){
+    const p = bottom[i], q = top[i];
+    const dir = new THREE.Vector3().subVectors(q, p);
+    const len = dir.length();
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, len, 20), strutMat.clone());
+    const obj = registerObject(mesh, `Strut ${nextObjId}`);
+    obj.container.position.copy(p).add(q).multiplyScalar(0.5);
+    obj.container.quaternion.setFromUnitVectors(up, dir.normalize());
+    const pB = addPoint(obj, new THREE.Vector3(0, -len/2, 0)); // bottom node
+    const pT = addPoint(obj, new THREE.Vector3(0,  len/2, 0)); // top node
+    struts.push({ obj, pB, pT });
+  }
+
+  const ref = (s, p) => ({ objId: s.obj.id, pointId: p.id });
+  for (let i = 0; i < 3; i++){
+    const j = (i + 1) % 3;
+    addCable(ref(struts[i], struts[i].pB), ref(struts[j], struts[j].pB)); // bottom triangle
+    addCable(ref(struts[i], struts[i].pT), ref(struts[j], struts[j].pT)); // top triangle
+    addCable(ref(struts[i], struts[i].pB), ref(struts[j], struts[j].pT)); // saddle cable
+  }
+  toast('Simplex built — press Simulate and watch it find its form');
+}
+
+/* ============================== UI wiring ============================== */
+
+const $ = id => document.getElementById(id);
+
+function refreshObjectList(){
+  const list = $('objlist');
+  list.innerHTML = '';
+  objects.forEach(obj => {
+    const item = document.createElement('div');
+    item.className = 'obj-item' + (obj === selectedObj ? ' selected' : '');
+    item.innerHTML =
+      `<span class="marker"></span>` +
+      `<span class="name">${obj.name}</span>` +
+      `<button class="mini pin ${obj.fixed ? 'pinned' : ''}" title="pin in place (static during simulation)">Pin</button>` +
+      `<button class="mini del" title="delete">×</button>`;
+    item.addEventListener('click', e => {
+      if (e.target.classList.contains('pin')){
+        obj.fixed = !obj.fixed;
+        e.target.classList.toggle('pinned', obj.fixed);
+        toast(obj.fixed ? `${obj.name} pinned (will not move)` : `${obj.name} unpinned`);
+        return;
+      }
+      if (e.target.classList.contains('del')){ removeObject(obj.id); return; }
+      if (simState === SIM.EDIT) selectObject(obj);
+    });
+    list.appendChild(item);
+  });
+}
+
+function setMode(m){
+  mode = m;
+  cancelPendingCable();
+  if (m !== MODES.SELECT) deselect();
+  for (const [id, mm] of [['mode-select',MODES.SELECT],['mode-point',MODES.POINT],['mode-cable',MODES.CABLE],['mode-delete',MODES.DELETE]])
+    $(id).classList.toggle('active', mm === m);
+  updateHint();
+}
+$('mode-select').onclick = () => setMode(MODES.SELECT);
+$('mode-point').onclick  = () => setMode(MODES.POINT);
+$('mode-cable').onclick  = () => setMode(MODES.CABLE);
+$('mode-delete').onclick = () => setMode(MODES.DELETE);
+
+function setGizmoMode(m){
+  gizmo.setMode(m);
+  $('giz-t').classList.toggle('active', m === 'translate');
+  $('giz-r').classList.toggle('active', m === 'rotate');
+  $('giz-s').classList.toggle('active', m === 'scale');
+}
+$('giz-t').onclick = () => setGizmoMode('translate');
+$('giz-r').onclick = () => setGizmoMode('rotate');
+$('giz-s').onclick = () => setGizmoMode('scale');
+
+$('btn-strut').onclick = () => {
+  if (simState !== SIM.EDIT) return toast('Reset the simulation first', true);
+  const o = createStrut();
+  o.container.position.set((Math.random()-0.5)*2, 1.6, (Math.random()-0.5)*2);
+  selectObject(o);
+};
+$('btn-box').onclick = () => {
+  if (simState !== SIM.EDIT) return toast('Reset the simulation first', true);
+  const o = createBox();
+  o.container.position.set((Math.random()-0.5)*2, 0.5, (Math.random()-0.5)*2);
+  selectObject(o);
+};
+$('btn-anchor').onclick = () => {
+  if (simState !== SIM.EDIT) return toast('Reset the simulation first', true);
+  const o = createAnchor();
+  o.container.position.set(0, 3, 0);
+  selectObject(o);
+  toast('Anchor added — it stays fixed in space; hang cables from it');
+};
+$('btn-fbx').onclick = () => {
+  if (simState !== SIM.EDIT) return toast('Reset the simulation first', true);
+  $('fbx-input').click();
+};
+$('fbx-input').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) loadFBX(f);
+  e.target.value = '';
+});
+$('btn-prism').onclick = () => {
+  if (simState !== SIM.EDIT) return toast('Reset the simulation first', true);
+  buildPrismPreset();
+};
+
+const playBtn = $('btn-play');
+playBtn.onclick = () => {
+  if (simState === SIM.EDIT){
+    if (cables.size === 0) return toast('Add at least one cable first', true);
+    deselect();
+    buildWorld();
+    simState = SIM.RUNNING;
+    playBtn.textContent = 'Pause';
+  } else if (simState === SIM.RUNNING){
+    simState = SIM.PAUSED;
+    playBtn.textContent = 'Resume';
+  } else {
+    simState = SIM.RUNNING;
+    playBtn.textContent = 'Pause';
+  }
+  updateHint();
+};
+$('btn-reset').onclick = () => {
+  if (simState === SIM.EDIT) return;
+  simState = SIM.EDIT;
+  teardownWorld(true);
+  playBtn.textContent = 'Simulate';
+  cables.forEach(c => c.tension = 0);
+  updateHint();
+};
+
+function bindSlider(id, outId, key, fmt = v => v){
+  const el = $(id), out = $(outId);
+  el.addEventListener('input', () => {
+    params[key] = parseFloat(el.value);
+    out.textContent = fmt(params[key]);
+    if (key === 'gravity' && world) world.gravity.set(0, -params.gravity, 0);
+  });
+  out.textContent = fmt(parseFloat(el.value));
+}
+bindSlider('p-grav',  'o-grav',  'gravity',  v => v.toFixed(1));
+bindSlider('p-stiff', 'o-stiff', 'stiffness',v => v.toFixed(0));
+bindSlider('p-damp',  'o-damp',  'damping',  v => v.toFixed(1));
+bindSlider('p-pre',   'o-pre',   'prestress',v => v.toFixed(2));
+bindSlider('p-dens',  'o-dens',  'density',  v => v.toFixed(1));
+$('p-coll').addEventListener('change', e => { params.collisions = e.target.checked; });
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'g') setGizmoMode('translate');
+  else if (k === 'r') setGizmoMode('rotate');
+  else if (k === 's') setGizmoMode('scale');
+  else if (k === 'escape'){ cancelPendingCable(); deselect(); }
+  else if ((k === 'delete' || k === 'backspace') && selectedObj && simState === SIM.EDIT)
+    removeObject(selectedObj.id);
+});
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============================== main loop ============================== */
+
+const SUBSTEPS = 3, H = 1/180;
+
+function animate(){
+  requestAnimationFrame(animate);
+  orbit.update();
+  if (simState === SIM.RUNNING && world){
+    for (let i = 0; i < SUBSTEPS; i++){
+      applyCableForces();
+      world.step(H);
+    }
+    syncMeshes();
+  }
+  updateCableLines();
+  if (selBox) selBox.update();
+  renderer.render(scene, camera);
+}
+
+updateHint();
+refreshStats();
+animate();
+</script>
+</body>
+</html>
