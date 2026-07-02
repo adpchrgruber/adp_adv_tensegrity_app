@@ -8,7 +8,7 @@ Import any 3D object as FBX, place attachment points on its surface, string cabl
 between them, and press **Simulate** — the structure finds its own form under gravity
 and prestress.
 
-https://adpchrgruber.github.io/dp_adv_tensegrity_lab/
+[https://adpchrgruber.github.io/dp_adv_tensegrity_lab/](https://adpchrgruber.github.io/adp_adv_tensegrity_lab/)
 
 ## Use
 
