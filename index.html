@@ -8,6 +8,13 @@
 <meta property="og:title" content="Tensegrity — Floating Compression">
 <meta property="og:description" content="An interactive tensegrity workbench. Struts in compression, cables in tension.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://adpchrgruber.github.io/adp_adv_tensegrity_lab/">
+<meta property="og:image" content="https://adpchrgruber.github.io/adp_adv_tensegrity_lab/docs/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 26 26 6M6 6l20 20' stroke='%23000' stroke-width='4'/%3E%3Cpath d='M6 6h20v20H6z' fill='none' stroke='%23002FA7' stroke-width='1.5'/%3E%3C/svg%3E">
 <style>
   :root{
     --paper:#FFFFFF; --ink:#000000; --muted:#707070; --line:#E3E3E3; --blue:#002FA7;
@@ -1477,13 +1484,14 @@ function simulateFor(seconds){
   const n = Math.ceil(seconds / stepH);
   for (let i = 0; i < n; i++){ applyCableForces(); world.step(stepH); }
   syncMeshes();
+  updateCableLines();
   statsTimer = 0;
   updateSimStats(performance.now());
   return n;
 }
 
 // console access for scripting and debugging, e.g. tensegrity.serializeScene()
-window.tensegrity = { scene, camera, objects, cables, params, buildPreset, buildGraph, prismGraph, loadScene, serializeScene, clearScene, simulateFor, PRESETS };
+window.tensegrity = { scene, camera, renderer, orbit, objects, cables, params, buildPreset, buildGraph, prismGraph, loadScene, serializeScene, clearScene, simulateFor, PRESETS };
 
 resize();
 syncSliders();
